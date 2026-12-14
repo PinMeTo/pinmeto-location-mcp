@@ -117,6 +117,32 @@ const reviewsCache = new Map<string, ReviewsCacheEntry>();
 const REVIEWS_CACHE_TTL_MS = 5 * 60 * 1000;
 
 /**
+ * Entry caps for the module-level caches. Entries otherwise only leave when
+ * the same key is read again after its TTL, which is fine for a short-lived
+ * stdio process but grows without bound in the long-running multi-tenant HTTP
+ * server. Raw reviews are large, so that cache is kept small.
+ */
+const REVIEWS_CACHE_MAX_ENTRIES = 100;
+const INSIGHTS_CACHE_MAX_ENTRIES = 500;
+
+/** Drops expired entries, then the oldest ones, until there is room for one more. */
+function makeRoomInCache<T extends { timestamp: number }>(
+  cache: Map<string, T>,
+  ttlMs: number,
+  maxEntries: number
+) {
+  if (cache.size < maxEntries) return;
+  const now = Date.now();
+  for (const [key, entry] of cache) {
+    if (now - entry.timestamp >= ttlMs) cache.delete(key);
+  }
+  for (const key of cache.keys()) {
+    if (cache.size < maxEntries) break;
+    cache.delete(key);
+  }
+}
+
+/**
  * Build cache key for reviews.
  * Uses explicit prefixes to prevent collision if a storeId happens to be "all".
  */
@@ -223,6 +249,7 @@ async function getCachedOrFetchReviews(
   }
 
   // Cache valid results (including empty arrays - they're valid for locations with no reviews)
+  makeRoomInCache(reviewsCache, REVIEWS_CACHE_TTL_MS, REVIEWS_CACHE_MAX_ENTRIES);
   reviewsCache.set(cacheKey, {
     data: reviews,
     timestamp: Date.now()
@@ -1449,6 +1476,7 @@ export function getGoogleReviewInsights(server: PinMeToMcpServer) {
 
       // Cache the result, warning included - a cache hit must not look like a
       // cleaner result than the fresh response it stands in for.
+      makeRoomInCache(insightsCache, INSIGHTS_CACHE_TTL_MS, INSIGHTS_CACHE_MAX_ENTRIES);
       insightsCache.set(cacheKey, {
         data: analysisData,
         metadata,

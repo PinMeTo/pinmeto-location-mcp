@@ -5,9 +5,11 @@ import {
   TRACEPARENT_META_KEY,
   TRACESTATE_META_KEY
 } from '@modelcontextprotocol/server';
-import axios, { isAxiosError } from 'axios';
+import axios from 'axios';
 import os from 'os';
-import { ApiResult, ApiError, AuthError, mapAxiosErrorToApiError } from './errors';
+import { ApiResult, ApiError, mapAxiosErrorToApiError } from './errors';
+import { fetchPinMeToAccessToken } from './pinmeto-auth';
+import { getTenant } from './tenants';
 import { LocationCache } from './cache/location-cache';
 import { getLocations, getLocation, searchLocations } from './tools/locations/locations';
 import {
@@ -23,7 +25,7 @@ import {
   getFacebookRatings
 } from './tools/networks/facebook';
 import { getAppleInsights } from './tools/networks/apple';
-import { Configs, getConfigs } from './configs';
+import { Configs, Credentials, getConfigs } from './configs';
 import { PACKAGE_NAME, PACKAGE_VERSION } from './generated/version';
 
 import type { ServerContext, ServerOptions } from '@modelcontextprotocol/server';
@@ -165,10 +167,24 @@ export class PinMeToMcpServer extends McpServer {
   private _configs: Configs;
   private _locationCache: LocationCache;
 
-  constructor(serverInfo: Implementation, options?: ServerOptions) {
+  /**
+   * Without `credentials` the server is single tenant: credentials come from
+   * the environment and state lives on this instance (stdio).
+   *
+   * With `credentials` (remote HTTP, where a fresh instance serves each
+   * request) the upstream token cache and location cache come from the shared
+   * tenant registry, so they outlive the request.
+   */
+  constructor(serverInfo: Implementation, options?: ServerOptions, credentials?: Credentials) {
     super(serverInfo, options);
-    this._configs = getConfigs();
-    this._locationCache = new LocationCache(() => this._fetchAllLocations(), 5);
+    if (credentials) {
+      const tenant = getTenant(credentials);
+      this._configs = tenant.configs;
+      this._locationCache = tenant.locationCache;
+    } else {
+      this._configs = getConfigs();
+      this._locationCache = new LocationCache(() => this._fetchAllLocations(), 5);
+    }
   }
 
   public get configs() {
@@ -281,83 +297,15 @@ export class PinMeToMcpServer extends McpServer {
   }
 
   private async _getAndStoreToken(): Promise<string> {
-    const tokenUrl = `${this._configs.apiBaseUrl}/oauth/token`;
-    const appId = this._configs.appId;
-    const appSecret = this._configs.appSecret;
-
-    const credentials = `${appId}:${appSecret}`;
-    const b64Credentials = Buffer.from(credentials).toString('base64');
-    const headers = {
-      Authorization: `Basic ${b64Credentials}`,
-      'Content-Type': 'application/x-www-form-urlencoded'
-    };
-    const data = new URLSearchParams({ grant_type: 'client_credentials' });
-
-    try {
-      const response = await axios.post(tokenUrl, data, {
-        headers,
-        timeout: 30000
-      });
-      const respData = response.data;
-      const token = respData['access_token'];
-      if (!token) {
-        throw new AuthError(
-          'AUTH_INVALID_CREDENTIALS',
-          'No access_token in response. Check PINMETO_APP_ID and PINMETO_APP_SECRET.'
-        );
-      }
-      return token;
-    } catch (e: unknown) {
-      // Re-throw AuthErrors as-is
-      if (e instanceof AuthError) {
-        throw e;
-      }
-
-      // Handle Axios errors with specific auth messages
-      if (isAxiosError(e)) {
-        const status = e.response?.status;
-        if (status === 401) {
-          console.error('Authentication failed: Invalid credentials (401)');
-          throw new AuthError(
-            'AUTH_INVALID_CREDENTIALS',
-            'Invalid credentials. Verify PINMETO_APP_ID and PINMETO_APP_SECRET are correct.'
-          );
-        }
-        if (status === 403) {
-          console.error('Authentication failed: OAuth app disabled (403)');
-          throw new AuthError(
-            'AUTH_APP_DISABLED',
-            'OAuth application is disabled or revoked. Contact PinMeTo support to re-enable.'
-          );
-        }
-        if (status === 400) {
-          console.error('Authentication failed: Bad request (400)');
-          throw new AuthError(
-            'BAD_REQUEST',
-            'Malformed authentication request. Check OAuth configuration.'
-          );
-        }
-        if (status === 429) {
-          console.error('Authentication failed: Rate limited (429)');
-          throw new AuthError('RATE_LIMITED', 'Authentication rate limited. Wait before retrying.');
-        }
-        // Network errors during auth
-        if (!e.response) {
-          const detail = e.code || e.message || 'Unknown network error';
-          console.error(`Authentication failed: Network error - ${detail}`);
-          throw new AuthError('NETWORK_ERROR', `Authentication failed: ${detail}`);
-        }
-      }
-
-      // Fallback for unknown errors
-      const errorMessage = e instanceof Error ? e.message : 'Unknown error';
-      console.error(`Authentication failed: ${errorMessage}`);
-      throw new AuthError('UNKNOWN_ERROR', `Authentication failed: ${errorMessage}`);
-    }
+    return fetchPinMeToAccessToken(
+      this._configs.apiBaseUrl,
+      this._configs.appId,
+      this._configs.appSecret
+    );
   }
 }
 
-export function createMcpServer() {
+export function createMcpServer(credentials?: Credentials) {
   // Capabilities are derived from what we register below, so the SDK's own
   // initialize handler advertises them. Overriding that handler would force us
   // to hand-maintain the list, and previously advertised a `resources`
@@ -380,7 +328,8 @@ export function createMcpServer() {
         'tools/list': { ttlMs: DISCOVERY_CACHE_TTL_MS, cacheScope: 'public' },
         'server/discover': { ttlMs: DISCOVERY_CACHE_TTL_MS, cacheScope: 'public' }
       }
-    }
+    },
+    credentials
   );
 
   // Locations

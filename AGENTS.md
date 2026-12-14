@@ -13,6 +13,8 @@ The server requires these environment variables (loaded via `--env-file=.env.loc
 - `PINMETO_API_URL` - (Optional, dev only) Override API base URL
 - `PINMETO_LOCATION_API_URL` - (Optional, dev only) Override locations API base URL
 
+The remote (Streamable HTTP) entrypoints read different variables and no `PINMETO_*` credentials: `MCP_TOKEN_SECRET`, `MCP_PUBLIC_URL`, `AUTH_ISSUER_URL`, plus optional `MCP_ALLOWED_HOSTS`, `TRUST_PROXY`, `PORT`. See `.env.example` and `docs/REMOTE-DEPLOYMENT.md`.
+
 ## Releases and Changesets
 
 **⚠️ REQUIRED**: Every PR must include a changeset. CI will reject PRs without one. For changes that don't affect the published package (docs, internal tooling), add an empty changeset with `npx changeset add --empty`.
@@ -97,6 +99,18 @@ title on every tool. All other annotations use SDK defaults. If a future tool wr
 - `src/generated/version.ts` is a **tracked, generated file** — regenerated from `package.json` by `scripts/generate-version.mjs` on every `prebuild`/`pretest`. Do not edit it, and do not add it to `.gitignore`; it is committed so bare `npx tsc`/`npx vitest` work on a fresh checkout.
 - The `.mcpb` is packed from the working directory, not from git. `.mcpbignore` is a deny-by-default allowlist (`/*` then `!/build`, `!/node_modules`, ...) with gitignore semantics: the packer uses the `ignore` library and does not read `.gitignore`, so a blocklist lets any untracked local directory into the bundle, and an unanchored rule like `dist` also strips `node_modules/*/dist`. `npm run verify:mcpb` (run by `release:draft` and `pack:test`) unpacks the bundle, rejects unsafe paths and unexpected top-level entries, and starts the packed server. The first v4.1.0 asset shipped without this and failed to install.
 - `npm run bundle` emits `dist/index.mjs`, a self-contained single-file server bundle. It was vendored by the `PinMeTo/claude-plugins` marketplace repo; as of 2026-08-08 that marketplace is skill-only and no longer consumes it, so this artifact is currently unused pending a decision to retire it. It is still attached to GitHub releases by `release:draft` and excluded from the `.mcpb` via `.mcpbignore`.
+
+## Remote Deployment
+
+There are three entrypoints: `src/index.ts` (stdio, single tenant, env credentials), `src/http.ts` (Streamable HTTP, multi-tenant) and `src/auth-server.ts` (throwaway OAuth authorization server). `Dockerfile` and `compose.yaml` run the last two. The code for both lives in `src/remote/` as web-standard `fetch(Request)` apps, so tests call them directly without sockets.
+
+- **The HTTP entry builds a fresh `PinMeToMcpServer` for every request** (`createMcpHandler`). Anything that must survive a request cannot live on the server instance. With credentials, the constructor takes `configs` (which holds the upstream token cache) and the `LocationCache` from the tenant registry in `src/tenants.ts`; without credentials it keeps the single-tenant stdio behaviour.
+- **Every module-level cache must be keyed by `accountId`.** In the HTTP server all tenants share one process. `reviewsCache` and `insightsCache` already include it in their keys; a new cache that leaves it out leaks one customer's data to another.
+- **The tenant registry key includes a hash of the App Secret.** A token with the right account and App ID but a wrong secret must not reuse another caller's cached upstream token or locations.
+- **Access tokens are the PinMeTo credentials sealed with AES-256-GCM** (`src/remote/seal.ts`), as are client IDs, authorization codes and refresh tokens. The seal type is bound as authenticated data; do not add a code path that unseals without naming the expected type. Never log a token or an App Secret.
+- **`accountId` and `appId` typed into the consent page are validated against `ID_PATTERN`** before any upstream call, because the account ID is interpolated into API URL paths.
+- **The authorization server is deliberately stateless and replaceable.** Its limits (no per-token revocation, codes replayable for 60 s) are listed in `docs/REMOTE-DEPLOYMENT.md`. Swapping in a real one means replacing `createSealedTokenVerifier` and the issuer metadata, nothing in the tools.
+- **Don't add a `form-action` CSP directive to the consent page.** Chromium applies it to the redirect after the form post and blocks the hop back to the MCP client.
 
 ## Failure Contracts
 

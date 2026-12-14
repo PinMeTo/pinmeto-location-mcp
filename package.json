@@ -13,6 +13,8 @@
     "clean": "node -e \"require('fs').rmSync('build', {recursive: true, force: true})\"",
     "prepare": "npm run build",
     "start": "node --env-file=.env.local build/index.js",
+    "start:http": "node --env-file=.env build/http.js",
+    "start:auth": "node --env-file=.env build/auth-server.js",
     "format": "prettier --write \"**/*.{js,ts}\"",
     "inspector": "npx @modelcontextprotocol/inspector node --env-file=.env.local build/index.js",
     "test": "vitest --run",
@@ -45,6 +47,7 @@
   },
   "homepage": "https://github.com/PinMeTo/pinmeto-location-mcp#readme",
   "dependencies": {
+    "@modelcontextprotocol/node": "^2.1.2",
     "@modelcontextprotocol/server": "^2.4.0",
     "axios": "^1.21.1",
     "zod": "^4.6.7"

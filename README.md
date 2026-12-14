@@ -98,6 +98,7 @@ Command Prompt. Use the returned absolute path as **Command to launch**.
 | Cursor | Click the Cursor badge above |
 | Claude Code (CLI) | The plugin doesn't bundle a server. Run the server directly from GitHub: `npx -y github:PinMeTo/pinmeto-location-mcp` with the three `PINMETO_*` env vars, or use `claude mcp add` |
 | Manual | See [Manual Installation](docs/MANUAL-INSTALLATION.md) |
+| Hosted (remote) | Run the server over Streamable HTTP with Docker and OAuth sign-in. See [Remote Deployment](docs/REMOTE-DEPLOYMENT.md) |
 
 ---
 
@@ -149,6 +150,7 @@ Prefer not to install the plugin? The skill is also available standalone from th
 | [Tools Reference](docs/TOOLS-REFERENCE.md) | Complete tool documentation |
 | [Advanced Features](docs/ADVANCED-FEATURES.md) | Time aggregation and comparisons |
 | [Manual Installation](docs/MANUAL-INSTALLATION.md) | Developer setup instructions |
+| [Remote Deployment](docs/REMOTE-DEPLOYMENT.md) | Hosting the server over Streamable HTTP with Docker |
 
 ---
 

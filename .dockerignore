@@ -1,0 +1,9 @@
+# Deny by default: the image only needs what the build reads.
+*
+!package.json
+!package-lock.json
+!tsconfig.json
+!manifest.js
+!update-build-version.js
+!scripts
+!src
