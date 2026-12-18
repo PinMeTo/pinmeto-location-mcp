@@ -254,7 +254,7 @@ export function getFacebookBrandpageInsights(server: PinMeToMcpServer) {
     }, requestContext) => {
       const { apiBaseUrl, accountId } = server.configs;
 
-      const url = `${apiBaseUrl}/listings/v4/${accountId}/brand-page/insights/facebook?from=${from}&to=${to}`;
+      const url = `${apiBaseUrl}/listings/v4/${accountId}/brand-pages/insights/facebook?from=${from}&to=${to}`;
       const result = await server.makePinMeToRequest(url, requestContext);
 
       if (!result.ok) {
@@ -275,7 +275,7 @@ export function getFacebookBrandpageInsights(server: PinMeToMcpServer) {
 
       if (compare_with !== 'none') {
         const priorPeriod = calculatePriorPeriod(from, to, compare_with);
-        const priorUrl = `${apiBaseUrl}/listings/v4/${accountId}/brand-page/insights/facebook?from=${priorPeriod.from}&to=${priorPeriod.to}`;
+        const priorUrl = `${apiBaseUrl}/listings/v4/${accountId}/brand-pages/insights/facebook?from=${priorPeriod.from}&to=${priorPeriod.to}`;
         const priorResult = await server.makePinMeToRequest(priorUrl, requestContext);
 
         if (priorResult.ok) {
